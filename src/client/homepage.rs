@@ -10,6 +10,7 @@ pub struct HomePageProperties {
     pub title: String,              // this is in string format
     pub description: String,        // this is in string format
     pub networks: Vec<WifiNetwork>, // this is for fetching a list of wifi and store them in vector form
+    pub last_refresh: Option<std::time::Instant>,
 }
 
 impl HomePageProperties {
@@ -23,6 +24,16 @@ impl HomePageProperties {
                 "Instant Wi-Fi switcher and active connection monitor.".to_string();
             self.networks = get_available_wifi();
         }
+
+        let should_refresh = self.last_refresh.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(3));
+
+        if should_refresh {
+            self.networks = get_available_wifi();
+            self.last_refresh = Some(std::time::Instant::now());
+        }
+
+
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(3));
 
         // Theme palette (clean light slate + emerald status accents)
         let text_primary = Color32::from_rgb(15, 23, 42);
@@ -292,10 +303,10 @@ impl HomePageProperties {
                                                             .min_size(Vec2::new(76.0, 28.0));
 
                                                             if ui.add(connect_btn).clicked() {
-                                                                println!(
-                                                                    "Connect clicked for {}",
-                                                                    net.ssid
-                                                                );
+                                                                
+                                                                crate::server::wifi::connect_to_wifi(&net.ssid);
+                                                                
+                                                               
                                                             }
                                                         }
 
