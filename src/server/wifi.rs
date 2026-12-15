@@ -49,8 +49,8 @@ pub type SharedFailoverState = Arc<Mutex<FailoverState>>;
 
 pub fn new_failover_state() -> SharedFailoverState {
     Arc::new(Mutex::new(FailoverState {
-        banner_level: LogLevel::Idle,
-        banner_message: "Auto-Switch is paused. Toggle ON to monitor connection.".to_string(),
+        banner_level: LogLevel::Info,
+        banner_message: "Auto-switch enabled - monitoring TCP heartbeat every 3s.".to_string(),
         logs: VecDeque::new(),
         egui_ctx: None,
     }))
