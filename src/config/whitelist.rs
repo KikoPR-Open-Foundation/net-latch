@@ -15,6 +15,7 @@ pub struct WhitelistConfig{
 
 
 // function to generate the file for network whitelist
+// we
 fn whitelist_file_generate() -> PathBuf{
   if let Ok(appdata) = std::env::var("APPDATA"){
     PathBuf::from(appdata).join("netlatch").join("whitelist.toml")

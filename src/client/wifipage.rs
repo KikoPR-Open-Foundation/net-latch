@@ -21,7 +21,7 @@ pub struct NetworkProperties {
 impl Default for NetworkProperties {
     fn default() -> Self {
         Self {
-            auto_failover: Arc::new(AtomicBool::new(false)),
+            auto_failover: Arc::new(AtomicBool::new(true)),
             failover_state: new_failover_state(),
             show_fail_logs_modal: false,
         }
@@ -77,21 +77,50 @@ impl NetworkProperties {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
 
-                // 1. Top Header Bar (Title + Auto-Switch Toggle + Hamburger Menu)
+                // 1. Top Header Bar (Title + Hover Info Icon + Auto-Switch Toggle + Hamburger Menu)
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("Failover Whitelist")
-                                .font(FontId::new(24.0, figtree.clone()))
-                                .color(text_primary),
-                        );
-                        ui.add_space(2.0);
+                    ui.label(
+                        RichText::new("Failover Whitelist")
+                            .font(FontId::new(24.0, figtree.clone()))
+                            .color(text_primary),
+                    );
+
+                    ui.add_space(2.0);
+
+                    let info_resp = ui.add(
+                        egui::Label::new(
+                            RichText::new(icons::INFO.as_str())
+                                .font(FontId::new(16.5, figtree.clone()))
+                                .color(text_muted),
+                        )
+                        .sense(Sense::hover()),
+                    );
+
+                    if info_resp.hovered() {
+                        ui.ctx().set_cursor_icon(CursorIcon::Help);
+                    }
+
+                    let tooltip_frame = Frame::NONE
+                        .fill(Color32::WHITE)
+                        .stroke(Stroke::new(1.0, border_subtle))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(12, 10));
+
+                    let mut tip = egui::Tooltip::for_enabled(&info_resp);
+                    tip.popup = tip.popup.frame(tooltip_frame).gap(6.0).width(280.0);
+                    tip.show(|ui| {
                         ui.label(
                             RichText::new(
                                 "Priority order for automatic Wi-Fi switching when a link drops.",
                             )
-                            .font(FontId::new(13.5, figtree.clone()))
-                            .color(text_muted),
+                            .font(FontId::new(12.5, figtree.clone()))
+                            .color(text_primary),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(&banner_msg)
+                                .font(FontId::new(12.0, figtree.clone()))
+                                .color(text_muted),
                         );
                     });
 
@@ -187,87 +216,91 @@ impl NetworkProperties {
                             let next_state = !is_on;
                             self.auto_failover.store(next_state, Ordering::Relaxed);
                             if next_state {
+                                
+                                
                                 push_failover_event(
                                     &self.failover_state,
                                     LogLevel::Info,
                                     "Auto-Switch enabled — monitoring TCP heartbeat every 3s.",
-                                );
+                                ); 
                             } else {
-                                push_failover_event(
+                               push_failover_event(
                                     &self.failover_state,
-                                    LogLevel::Info,
-                                    "Auto-Switch paused by user.",
+                                    LogLevel::Idle,
+                                    "Auto-Switch is paused. Toggle ON to monitor connection.",
                                 );
                             }
                         }
                     });
                 });
 
-                ui.add_space(12.0);
+                ui.add_space(16.0);
 
-                // 2. Compact 1-Line Live Notifier Banner
-                let (notif_bg, notif_border, notif_fg, notif_icon) = match banner_level {
-                    LogLevel::Idle => (
-                        surface_card,
-                        border_subtle,
-                        text_muted,
-                        icons::INFO.as_str(),
-                    ),
-                    LogLevel::Info => (
-                        primary_badge_bg,
-                        primary_badge_border,
-                        accent_blue,
-                        icons::PULSE.as_str(),
-                    ),
-                    LogLevel::Connecting => (
-                        primary_badge_bg,
-                        primary_badge_border,
-                        accent_blue,
-                        icons::ARROWS_CLOCKWISE.as_str(),
-                    ),
-                    LogLevel::Warning => (
-                        warn_bg,
-                        warn_border,
-                        warn_amber,
-                        icons::WARNING.as_str(),
-                    ),
-                    LogLevel::Success => (
-                        active_bg,
-                        active_border,
-                        active_green,
-                        icons::CHECK_CIRCLE.as_str(),
-                    ),
-                    LogLevel::Error => (
-                        error_bg,
-                        error_border,
-                        danger_red,
-                        icons::WARNING_CIRCLE.as_str(),
-                    ),
-                };
-
-                egui::Frame::NONE
-                    .fill(notif_bg)
-                    .stroke(Stroke::new(1.0, notif_border))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::symmetric(12, 8))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(notif_icon)
-                                    .font(FontId::new(15.0, figtree.clone()))
-                                    .color(notif_fg),
-                            );
-                            ui.add_space(2.0);
-                            ui.label(
-                                RichText::new(&banner_msg)
-                                    .font(FontId::new(12.5, figtree.clone()))
-                                    .color(notif_fg),
-                            );
-                        });
-                    });
+                // Subtle divider line
+                let (sep_rect, _) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), 1.0),
+                    Sense::hover(),
+                );
+                ui.painter().rect_filled(sep_rect, 0.0, border_subtle);
 
                 ui.add_space(14.0);
+
+                // 2. Active Failover Alert Banner (only appears during actual connecting / warning / error / recovery events)
+                if matches!(
+                    banner_level,
+                    LogLevel::Connecting | LogLevel::Warning | LogLevel::Success | LogLevel::Error
+                ) {
+                    let (notif_bg, notif_border, notif_fg, notif_icon) = match banner_level {
+                        LogLevel::Connecting => (
+                            primary_badge_bg,
+                            primary_badge_border,
+                            accent_blue,
+                            icons::ARROWS_CLOCKWISE.as_str(),
+                        ),
+                        LogLevel::Warning => (
+                            warn_bg,
+                            warn_border,
+                            warn_amber,
+                            icons::WARNING.as_str(),
+                        ),
+                        LogLevel::Success => (
+                            active_bg,
+                            active_border,
+                            active_green,
+                            icons::CHECK_CIRCLE.as_str(),
+                        ),
+                        _ => (
+                            error_bg,
+                            error_border,
+                            danger_red,
+                            icons::WARNING_CIRCLE.as_str(),
+                        ),
+                    };
+
+                    egui::Frame::NONE
+                        .fill(notif_bg)
+                        .stroke(Stroke::new(1.0, notif_border))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(notif_icon)
+                                        .font(FontId::new(15.0, figtree.clone()))
+                                        .color(notif_fg),
+                                );
+                                ui.add_space(2.0);
+                                ui.label(
+                                    RichText::new(&banner_msg)
+                                        .font(FontId::new(12.5, figtree.clone()))
+                                        .color(notif_fg),
+                                );
+                            });
+                        });
+
+                    ui.add_space(12.0);
+                }
 
                 // 3. Priority Queue Toolbar Row
                 ui.horizontal(|ui| {

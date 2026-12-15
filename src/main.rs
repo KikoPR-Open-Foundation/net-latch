@@ -43,7 +43,7 @@ fn main() -> eframe::Result {
 
 
     // start the auto switch value with a false default value during app boot
-    let auto_switch = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let auto_switch = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let failover_state = server::wifi::new_failover_state();
     server::wifi::start_auto_failover(auto_switch.clone(), failover_state.clone());
 
