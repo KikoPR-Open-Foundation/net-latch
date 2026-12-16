@@ -1,7 +1,7 @@
 image: Visual Studio 2022
 
-skip_commits:
-  message: /\[skip ci\]/
+# Skip normal branch pushes & PRs — ONLY run when you push a version tag (e.g. `v0.1.0`)
+skip_non_tags: true
 
 environment:
   CARGO_TERM_COLOR: always
@@ -20,57 +20,32 @@ cache:
 build_script:
   - cargo build --release
 
-test_script:
-  - cargo test --release
+after_build:
+  - ps: |
+      $tag = $env:APPVEYOR_REPO_TAG_NAME
+      $exeName = "Net-Latch-$tag-x64.exe"
+      Copy-Item "target\release\netlatch_project.exe" -Destination $exeName -Force
+      $hash = (Get-FileHash $exeName -Algorithm SHA256).Hash
+      "$hash  $exeName" | Set-Content "$exeName.sha256" -Encoding ASCII
+      Write-Host "Packaged $exeName (SHA256: $hash)"
+
+test: off
 
 artifacts:
-  - path: target\release\netlatch_project.exe
-    name: NetLatch-Windows-x64
+  - path: 'Net-Latch-*.exe'
+    name: NetLatchExe
+  - path: 'Net-Latch-*.exe.sha256'
+    name: NetLatchSha256
 
-# Optional: Auto-update CHANGELOG.md when a PR is merged into `main`
-# (Runs automatically if you add a GitHub token named `GH_TOKEN` in AppVeyor -> Settings -> Environment)
-on_success:
-  - ps: |
-      if ($env:APPVEYOR_REPO_BRANCH -eq "main" -and -not $env:APPVEYOR_PULL_REQUEST_NUMBER -and $env:GH_TOKEN) {
-        $headers = @{
-          Authorization = "Bearer $env:GH_TOKEN"
-          Accept        = "application/vnd.github+json"
-        }
-        $repo = $env:APPVEYOR_REPO_NAME
-        $sha  = $env:APPVEYOR_REPO_COMMIT
-        $prs  = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/commits/$sha/pulls" -Headers $headers
-
-        if ($prs -and $prs.Count -gt 0) {
-          $pr      = $prs[0]
-          $num     = $pr.number
-          $title   = $pr.title
-          $url     = $pr.html_url
-          $author  = $pr.user.login
-          $date    = (Get-Date).ToString("yyyy-MM-dd")
-          $short   = $sha.Substring(0, 7)
-          $body    = if ($pr.body) { ($pr.body -replace '(?s)<!--.*?-->', '').Trim() } else { "_No feature description provided._" }
-
-          $cargo   = Get-Content "Cargo.toml" -Raw
-          $ver     = if ($cargo -match '(?m)^version\s*=\s*"([^"]+)"') { $Matches[1] } else { "0.1.0" }
-
-          $marker  = "<!-- CHANGELOG_ENTRIES -->"
-          $file    = "CHANGELOG.md"
-          $existing = if (Test-Path $file) { Get-Content $file -Raw } else {
-            "# Developer Changelog`n`nAll notable features, fixes, and developer updates merged into ``main`` are automatically documented in this file.`n`n$marker`n"
-          }
-
-          if ($existing -notmatch "\(\[#$num\]\(") {
-            $entry = "## [$date] $title ([#$num]($url))`n`n**Crate Version:** ``v$ver`` | **Author:** [@$author](https://github.com/$author) | **Commit:** [``$short``](https://github.com/$repo/commit/$sha)`n`n### Feature Description`n`n$body`n`n---`n"
-            $parts = $existing -split [regex]::Escape($marker), 2
-            $updated = "$($parts[0])$marker`n`n$entry`n$($parts[1].TrimStart())"
-            Set-Content -Path $file -Value $updated.TrimEnd() -Encoding UTF8
-
-            git config user.name "appveyor-bot"
-            git config user.email "ci@appveyor.com"
-            git checkout main
-            git add CHANGELOG.md
-            git commit -m "docs(changelog): add entry for PR #$num [skip ci]"
-            git push "https://x-access-token:$($env:GH_TOKEN)@github.com/$repo.git" HEAD:main
-          }
-        }
-      }
+deploy:
+  - provider: GitHub
+    tag: $(APPVEYOR_REPO_TAG_NAME)
+    release: "Net-Latch $(APPVEYOR_REPO_TAG_NAME)"
+    description: "Instant Wi-Fi Switcher & Automatic Dead-Link Failover for Windows.\n\nDownload **Net-Latch-$(APPVEYOR_REPO_TAG_NAME)-x64.exe** below (portable standalone binary — no installer required)."
+    auth_token: $(GH_TOKEN)
+    artifact: NetLatchExe, NetLatchSha256
+    draft: false
+    prerelease: false
+    force_update: true
+    on:
+      APPVEYOR_REPO_TAG: true

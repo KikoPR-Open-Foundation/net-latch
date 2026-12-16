@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod client;
 mod config;
 mod server;
@@ -48,7 +49,7 @@ fn main() -> eframe::Result {
     server::wifi::start_auto_failover(auto_switch.clone(), failover_state.clone());
 
     eframe::run_native(
-        "My first rust app",
+        "Net-Latch",
         options,
         Box::new(move |cc| {
             config::font::configure_font(&cc.egui_ctx);
