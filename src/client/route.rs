@@ -66,7 +66,7 @@ pub fn render_navbar(ui: &mut egui::Ui, current_page: &mut Page) {
                         .inner_margin(Margin::symmetric(8, 4))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v0.1.0")
+                                egui::RichText::new("v0.1.1")
                                     .font(FontId::new(11.5, figtree.clone()))
                                     .color(text_muted),
                             );
