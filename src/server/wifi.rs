@@ -210,11 +210,26 @@ pub fn start_auto_failover(auto_switch_enabled: Arc<AtomicBool>, failover_state:
             }
 
             fail_streak += 1;
+            
+
+            // get available wifi that is currently connected
+            // map it to an network ssid by finding it
+            // if failed, get the last attempted and clone the memory buffer
+            let suspect_ssid = get_available_wifi()
+            .iter()
+            .find(|n| n.is_connected)
+            .map(|n| n.ssid.clone())
+            .or_else(|| last_attempted.clone())
+            .unwrap_or_else(|| "current connection".to_string());
+
+
             push_failover_event(
                 &failover_state,
                 LogLevel::Warning,
-                format!("Heartbeat check failed ({fail_streak}/2) — verifying link..."),
+                format!("Detecting dead wifi on '{suspect_ssid}', switching..."),
             );
+            
+            
 
             if fail_streak < 2 {
                 continue;
