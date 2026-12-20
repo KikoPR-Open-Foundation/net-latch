@@ -3,6 +3,8 @@ mod client;
 mod config;
 mod server;
 
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use client::homepage::HomePageProperties;
 use client::route::{Page, render_navbar};
 use client::wifipage::NetworkProperties;
@@ -23,7 +25,7 @@ fn main() -> eframe::Result {
     let mut wgpu_setup = 
     eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     wgpu_setup.instance_descriptor.backends = eframe::wgpu::Backends::from_env().unwrap_or(eframe::wgpu::Backends::PRIMARY);
-    
+    let is_visible = Arc::new(AtomicBool::new(true));
 
     std::thread::spawn(|| {
         loop {
@@ -54,10 +56,11 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             config::font::configure_font(&cc.egui_ctx);
             server::wifi::attach_egui_ctx(&failover_state, cc.egui_ctx.clone());
-
+            config::hotkey::start_global_hotkey(cc.egui_ctx.clone(), is_visible.clone());
             // load the whitelist toml file on cold start
             let app = MyApp {
                 whitelist: config::whitelist::load_whitelist(),
+                is_visible,
                 wifipage: NetworkProperties {
                     auto_failover: auto_switch,
                     failover_state,
@@ -79,16 +82,31 @@ struct MyApp {
     whitelist: Vec<String>,
     homepage: HomePageProperties,
     wifipage: NetworkProperties,
+    is_visible: Arc<AtomicBool>,
+    allow_quit: bool,
 }
+
+
 
 
 // function to update the ui of the app during runtime
 // this function is called every time the app is updated
 impl eframe::App for MyApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+
+        // detects if the exact frame the user clicks the X button
+        // if the allow quit is false , we will hide the app
+        // it will run in background
+        // store the latest value (hide or shown) on app visibility
+        if ui.ctx().input(|i| i.viewport().close_requested()) && !self.allow_quit{
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.is_visible.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+
         egui::Frame::NONE.fill(egui::Color32::WHITE).show (ui, |ui| {
             ui.set_min_size(egui::vec2(700.0, 500.0));
-
+            
             // call the render navbar function on each app start
             render_navbar(ui, &mut self.current_page);
             
