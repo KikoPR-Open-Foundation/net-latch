@@ -33,6 +33,7 @@ and developer-focused!
 
 <!--
 Pre-Submit Checklist (stripped automatically from CHANGELOG.md):
+- [ ] Base branch is set to `development` (do not target `main` directly unless promoting a release)
 - [ ] PR title follows `<type>(<scope>): <summary>` (no trailing period)
 - [ ] Attached screenshot(s) if the PR involves UI enhancements or frontend (`src/client/`) changes
 - [ ] `cargo check` and `cargo build --release` pass cleanly on Windows
