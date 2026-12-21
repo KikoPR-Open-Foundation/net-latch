@@ -20,7 +20,7 @@ const HOTKEY_ID: i32 = 1;
 
 
 // functin to start a global hotkey to open the application
-pub fn start_global_hotkey(ctx: egui::Context, is_visible: Arc<AtomicBool>){
+pub fn start_global_hotkey(ctx: egui::Context, is_visible: Arc<AtomicBool>, background_mode: Arc<AtomicBool>){
     std::thread::spawn(move || unsafe {
 
         if RegisterHotKey(None, HOTKEY_ID, MOD_ALT | MOD_NOREPEAT , u32::from(b'W')).is_err() {
@@ -37,6 +37,11 @@ pub fn start_global_hotkey(ctx: egui::Context, is_visible: Arc<AtomicBool>){
 
             if msg.message == WM_HOTKEY && msg.wParam.0 as i32 == HOTKEY_ID {
 
+                if !background_mode.load(Ordering::Relaxed){
+                    continue;
+                }
+
+                
                 // if the app is visible, hide it , by using the existing alt + w command to close it , 
                 // this is a sequence , it will work at the other way around too
                 let show_next = !is_visible.load(Ordering::Relaxed);

@@ -59,18 +59,22 @@ pub fn render_navbar(ui: &mut egui::Ui, current_page: &mut Page) {
 
                 // Subtle right-aligned version badge for visual balance
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    egui::Frame::NONE
+                    let badge_resp = egui::Frame::NONE
                         .fill(Color32::from_rgb(248, 250, 252))
                         .stroke(Stroke::new(1.0, border_subtle))
                         .corner_radius(CornerRadius::same(6))
                         .inner_margin(Margin::symmetric(8, 4))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("v0.1.1")
+                                egui::RichText::new("v0.1.2")
                                     .font(FontId::new(11.5, figtree.clone()))
                                     .color(text_muted),
                             );
-                        });
+                        })
+                        .response
+                        .interact(Sense::click());
+
+                    crate::client::changelog::show_changelog_popup(ui, &badge_resp);
                 });
             });
         });
