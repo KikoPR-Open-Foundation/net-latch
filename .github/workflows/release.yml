@@ -68,10 +68,12 @@ jobs:
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
           # Check if a GitHub Release for this tag already exists
+          # Note: Reset $global:LASTEXITCODE = 0 after probing so GitHub Actions' pwsh wrapper does not exit 1 when a release is new!
           $PSNativeCommandUseErrorActionPreference = $false
           $ErrorActionPreference = "Continue"
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           $releaseExists = ($LASTEXITCODE -eq 0)
+          $global:LASTEXITCODE = 0
           $ErrorActionPreference = "Stop"
 
           # On normal main branch merges, skip building if this Cargo.toml version is already released
@@ -159,6 +161,7 @@ jobs:
           $ErrorActionPreference = "Continue"
           git ls-remote --exit-code --tags origin "refs/tags/$tag" *> $null
           $tagExists = ($LASTEXITCODE -eq 0)
+          $global:LASTEXITCODE = 0
           $ErrorActionPreference = "Stop"
 
           if (-not $tagExists) {
@@ -167,6 +170,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -f $tag $env:GITHUB_SHA
             git push origin "refs/tags/$tag"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
           # Extract custom Additions & Bug Fixes from src/client/changelog.rs when available
@@ -211,6 +215,7 @@ jobs:
             -f tag_name="$tag" `
             -f target_commitish="$env:GITHUB_SHA" 2>$null
           $genOk = ($LASTEXITCODE -eq 0)
+          $global:LASTEXITCODE = 0
           $ErrorActionPreference = "Stop"
 
           if ($genOk -and $rawJson) {
