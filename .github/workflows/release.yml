@@ -1,0 +1,261 @@
+name: Build & Publish Windows Release
+
+on:
+  # 1. Auto-release whenever a new version in Cargo.toml is merged into main
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+  # 2. Manual trigger from the GitHub Actions tab
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional version tag override (e.g. v0.1.2). Leave blank to read from Cargo.toml."
+        required: false
+        type: string
+      prerelease:
+        description: "Mark this GitHub Release as a pre-release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-windows:
+    name: Build Windows x64 Binary & Release
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release version & check existing releases
+        id: meta
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          # Determine target tag: workflow_dispatch input -> pushed git tag -> Cargo.toml version
+          if (-not [string]::IsNullOrWhiteSpace($env:INPUT_TAG)) {
+            $rawTag = $env:INPUT_TAG.Trim()
+            $tag = if ($rawTag.StartsWith("v")) { $rawTag } else { "v$rawTag" }
+          } elseif ($env:GITHUB_REF -like "refs/tags/*") {
+            $tag = $env:GITHUB_REF -replace "^refs/tags/", ""
+          } else {
+            $cargoToml = Get-Content "Cargo.toml" -Raw
+            if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') {
+              $tag = "v$($Matches[1])"
+            } else {
+              Write-Error "Could not parse package version from Cargo.toml"
+            }
+          }
+
+          Write-Host "Resolved target version tag: $tag"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+          # Check if a GitHub Release for this tag already exists
+          $PSNativeCommandUseErrorActionPreference = $false
+          $ErrorActionPreference = "Continue"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+
+          # On normal main branch merges, skip building if this Cargo.toml version is already released
+          $isBranchPush = ($env:GITHUB_EVENT_NAME -eq "push") -and ($env:GITHUB_REF -eq "refs/heads/main")
+          if ($isBranchPush -and $releaseExists) {
+            Write-Host "Release $tag is already published. Bump version in Cargo.toml to trigger a new release."
+            "should_build=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "should_build=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            "release_exists=$($releaseExists.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - name: Install Rust stable toolchain
+        if: steps.meta.outputs.should_build == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry and build artifacts
+        if: steps.meta.outputs.should_build == 'true'
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build optimized Windows release binary
+        if: steps.meta.outputs.should_build == 'true'
+        shell: pwsh
+        run: |
+          rustc -V
+          cargo -V
+          cargo build --release
+
+      - name: Package portable .exe and SHA-256 checksum
+        if: steps.meta.outputs.should_build == 'true'
+        id: package
+        shell: pwsh
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $tag = $env:TAG
+          $exeName = "Net-Latch-$tag-x64.exe"
+          $shaName = "$exeName.sha256"
+
+          Copy-Item "target\release\netlatch_project.exe" -Destination $exeName -Force
+          $hash = (Get-FileHash $exeName -Algorithm SHA256).Hash
+          "$hash  $exeName" | Set-Content -Path $shaName -Encoding ASCII
+
+          Write-Host "Packaged $exeName (SHA-256: $hash)"
+          "exe_name=$exeName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha_name=$shaName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Upload workflow build artifact
+        if: steps.meta.outputs.should_build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Net-Latch-${{ steps.meta.outputs.tag }}-x64
+          path: |
+            ${{ steps.package.outputs.exe_name }}
+            ${{ steps.package.outputs.sha_name }}
+          if-no-files-found: error
+
+      - name: Create Git tag and publish GitHub Release
+        if: steps.meta.outputs.should_build == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_EXISTS: ${{ steps.meta.outputs.release_exists }}
+          EXE_NAME: ${{ steps.package.outputs.exe_name }}
+          SHA_NAME: ${{ steps.package.outputs.sha_name }}
+          HASH: ${{ steps.package.outputs.sha256 }}
+          IS_PRERELEASE: ${{ inputs.prerelease && 'true' || 'false' }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $tag = $env:TAG
+          $exe = $env:EXE_NAME
+          $sha = $env:SHA_NAME
+          $hash = $env:HASH
+
+          $PSNativeCommandUseErrorActionPreference = $false
+
+          # Ensure the git tag exists on origin before creating the release
+          $ErrorActionPreference = "Continue"
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" *> $null
+          $tagExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+
+          if (-not $tagExists) {
+            Write-Host "Creating and pushing new git tag $tag..."
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -f $tag $env:GITHUB_SHA
+            git push origin "refs/tags/$tag"
+          }
+
+          # Extract custom Additions & Bug Fixes from src/client/changelog.rs when available
+          $appChangelog = ""
+          if (Test-Path "src\client\changelog.rs") {
+            $rsText = Get-Content "src\client\changelog.rs" -Raw
+
+            function Get-RustStringSlice([string]$src, [string]$constName) {
+              $pattern = "(?s)pub\s+const\s+$constName\s*:\s*&\[\s*&str\s*\]\s*=\s*&\[(.*?)\];"
+              if ($src -match $pattern) {
+                $inner = $Matches[1]
+                $items = [regex]::Matches($inner, '"((?:\\.|[^"\\])*)"') | ForEach-Object {
+                  $_.Groups[1].Value -replace '\\"', '"'
+                }
+                return @($items | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+              }
+              return @()
+            }
+
+            $additions = Get-RustStringSlice $rsText "ADDITIONS"
+            $bugFixes = Get-RustStringSlice $rsText "BUG_FIXES"
+
+            $sections = @()
+            if ($additions.Count -gt 0) {
+              $addBullets = ($additions | ForEach-Object { "- $_" }) -join "`n"
+              $sections += "### Additions`n$addBullets"
+            }
+            if ($bugFixes.Count -gt 0) {
+              $fixBullets = ($bugFixes | ForEach-Object { "- $_" }) -join "`n"
+              $sections += "### Bug Fixes`n$fixBullets"
+            }
+
+            if ($sections.Count -gt 0) {
+              $appChangelog = "## What's New in $tag`n`n" + ($sections -join "`n`n")
+            }
+          }
+
+          # Generate automatic PR/commit release notes via GitHub API
+          $autoBody = ""
+          $ErrorActionPreference = "Continue"
+          $rawJson = gh api "repos/$env:GITHUB_REPOSITORY/releases/generate-notes" `
+            -f tag_name="$tag" `
+            -f target_commitish="$env:GITHUB_SHA" 2>$null
+          $genOk = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+
+          if ($genOk -and $rawJson) {
+            try {
+              $parsed = $rawJson | ConvertFrom-Json
+              $autoBody = $parsed.body
+            } catch {
+              $autoBody = ""
+            }
+          }
+
+          $header = @(
+            "Instant Wi-Fi Switcher & Automatic Dead-Link Failover for Windows."
+            ""
+            "Download **$exe** below (portable standalone binary — no installer required)."
+            ""
+            "**SHA-256 Checksum:** ``$hash``"
+          ) -join "`n"
+
+          $noteBlocks = @($header)
+          if (-not [string]::IsNullOrWhiteSpace($appChangelog)) {
+            $noteBlocks += $appChangelog
+          }
+          if (-not [string]::IsNullOrWhiteSpace($autoBody)) {
+            $noteBlocks += $autoBody
+          }
+          $fullNotes = $noteBlocks -join "`n`n---`n`n"
+
+          $notesFile = "release_notes.md"
+          Set-Content -Path $notesFile -Value $fullNotes -Encoding UTF8
+
+          if ($env:RELEASE_EXISTS -eq "true") {
+            Write-Host "Updating existing GitHub Release $tag..."
+            gh release upload $tag $exe $sha --clobber --repo $env:GITHUB_REPOSITORY
+            gh release edit $tag --title "Net-Latch $tag" --notes-file $notesFile --repo $env:GITHUB_REPOSITORY
+          } else {
+            Write-Host "Publishing new GitHub Release $tag..."
+            $createArgs = @(
+              "release", "create", $tag, $exe, $sha,
+              "--repo", $env:GITHUB_REPOSITORY,
+              "--title", "Net-Latch $tag",
+              "--notes-file", $notesFile
+            )
+            if ($env:IS_PRERELEASE -eq "true") {
+              $createArgs += "--prerelease"
+            }
+            & gh @createArgs
+          }
