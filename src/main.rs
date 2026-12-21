@@ -3,12 +3,14 @@ mod client;
 mod config;
 mod server;
 
+use std::backtrace;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use client::homepage::HomePageProperties;
 use client::route::{Page, render_navbar};
 use client::wifipage::NetworkProperties;
 use eframe::egui;
+use eframe::wgpu::StorageTextureAccess::Atomic;
 
 use crate::server::home::trigger_wifi_scan;
 
@@ -26,6 +28,7 @@ fn main() -> eframe::Result {
     eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     wgpu_setup.instance_descriptor.backends = eframe::wgpu::Backends::from_env().unwrap_or(eframe::wgpu::Backends::PRIMARY);
     let is_visible = Arc::new(AtomicBool::new(true));
+    let background_mode = Arc::new(AtomicBool::new(true));
 
     std::thread::spawn(|| {
         loop {
@@ -56,11 +59,16 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             config::font::configure_font(&cc.egui_ctx);
             server::wifi::attach_egui_ctx(&failover_state, cc.egui_ctx.clone());
-            config::hotkey::start_global_hotkey(cc.egui_ctx.clone(), is_visible.clone());
+            config::hotkey::start_global_hotkey(cc.egui_ctx.clone(), is_visible.clone() , background_mode.clone());
             // load the whitelist toml file on cold start
             let app = MyApp {
                 whitelist: config::whitelist::load_whitelist(),
                 is_visible,
+                background_mode: background_mode.clone(),
+                homepage: HomePageProperties {
+                    background_mode,
+                    ..Default::default()
+                },
                 wifipage: NetworkProperties {
                     auto_failover: auto_switch,
                     failover_state,
@@ -83,6 +91,7 @@ struct MyApp {
     homepage: HomePageProperties,
     wifipage: NetworkProperties,
     is_visible: Arc<AtomicBool>,
+    background_mode: Arc<AtomicBool>,
     allow_quit: bool,
 }
 
@@ -98,7 +107,7 @@ impl eframe::App for MyApp {
         // if the allow quit is false , we will hide the app
         // it will run in background
         // store the latest value (hide or shown) on app visibility
-        if ui.ctx().input(|i| i.viewport().close_requested()) && !self.allow_quit{
+        if ui.ctx().input(|i| i.viewport().close_requested()) && !self.allow_quit && self.background_mode.load(std::sync::atomic::Ordering::Relaxed){
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.is_visible.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -112,7 +121,7 @@ impl eframe::App for MyApp {
             
             // match on the current page to render the appropriate page , from enum to struct
             match self.current_page{
-                Page::Home => self.homepage.home_page_ui(ui , &mut self.whitelist),
+                Page::Home => {self.homepage.home_page_ui(ui , &mut self.whitelist , &mut self.allow_quit)}
                 Page::WifiWhitelistPage => self.wifipage.wifi_page(ui, &mut self.whitelist),
             }
         });
