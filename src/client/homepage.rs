@@ -1,8 +1,11 @@
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
 use crate::server::home::{WifiNetwork, get_available_wifi};
-use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Margin, RichText, Stroke, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, RichText, Stroke, Vec2 , Popup};
 use egui_phosphor_icons::{icons};
 
-use crate::server::home;
 
 // define a struct to hold the state of the app
 #[derive(Default)]
@@ -11,10 +14,11 @@ pub struct HomePageProperties {
     pub description: String,        // this is in string format
     pub networks: Vec<WifiNetwork>, // this is for fetching a list of wifi and store them in vector form
     pub last_refresh: Option<std::time::Instant>,
+    pub background_mode: Arc<AtomicBool>,
 }
 
 impl HomePageProperties {
-    pub fn home_page_ui(&mut self, ui: &mut egui::Ui, whitelist: &mut Vec<String>) {
+    pub fn home_page_ui(&mut self, ui: &mut egui::Ui, whitelist: &mut Vec<String> , allow_quit: &mut bool,) {
         let figtree = FontFamily::Name("Figtree".into());
 
         // Initialize state and fetch Wi-Fi list once on startup instead of every frame
@@ -77,6 +81,70 @@ impl HomePageProperties {
                     });
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        
+                        let menu_btn = egui::Button::new(
+                            RichText::new(icons::LIST.as_str())
+                            .font(FontId::new(16.5, figtree.clone()))
+                            .color(text_primary)
+                            
+                        ).fill(Color32::WHITE)
+                         .stroke(Stroke::new(
+                            1.0
+                            , border_subtle))
+                            .corner_radius(CornerRadius::same(8))
+                            .min_size(Vec2::splat(30.0));
+
+
+                        let menu_resp = ui.add(menu_btn);
+
+                        let popup_frame = Frame::NONE
+                        .fill(Color32::WHITE)
+                        .stroke(Stroke::new(1.0, border_subtle))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(8));
+
+                      Popup::menu(&menu_resp)
+                      .gap(4.0)
+                      .width(500.0)
+                      .frame(popup_frame)
+                      .show(|ui| {
+                        
+                       /* let menu_label = format!("Enable Background Run (Command: ALT+W)");
+
+                        if ui.button(RichText::new(menu_label)
+                        .font(FontId::new(13.0, figtree.clone()))
+                        .color(text_primary),
+                    ).clicked(){
+                        print!("yow enable background run is enabled :D\n")
+                    }*/ 
+
+                     ui.style_mut().visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(241, 245, 249);
+                     ui.style_mut().visuals.widgets.active.weak_bg_fill = Color32::from_rgb(226, 232, 240);
+
+                     
+                     let bg_on = self.background_mode.load(Ordering::Relaxed);
+
+                     let(toggle_label, toggle_color) = if bg_on {
+                        (
+                        format!("{}  Background Run (Alt+W): ON", icons::CHECK_CIRCLE.as_str()),
+                         connected_text,
+                         )
+                     } else {
+                        (
+                              format!("{}  Background Run (Alt+W): OFF", icons::INFO.as_str()),
+                             text_muted,
+                        )
+                     };
+
+                     if ui.button(
+                        RichText::new(toggle_label)
+                        .font(FontId::new(13.0, figtree.clone()))
+                        .color(toggle_color),
+                     ).clicked(){
+                        // if the user clicks this , we take the opposing value of the preset boolean
+                        self.background_mode.store(!bg_on, Ordering::Relaxed);
+                     }
+                      });
                         let (pill_bg, pill_border, pill_fg, status_label) = match &connected_ssid {
                             Some(ssid) => (
                                 connected_bg,

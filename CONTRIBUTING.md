@@ -1,6 +1,6 @@
 # Contributing to Net-Latch
 
-Thank you for your interest in contributing to **Net-Latch**! Because `main` is branch-protected and merged Pull Requests automatically generate entries in `CHANGELOG.md`, please follow this guide when preparing and submitting a contribution.
+Thank you for your interest in contributing to **Net-Latch**! Because `main` is branch-protected and contributions pass through `development` before production releases (with merged Pull Requests automatically generating entries in `CHANGELOG.md`), please follow this guide when preparing and submitting a contribution.
 
 ---
 
@@ -13,7 +13,7 @@ Thank you for your interest in contributing to **Net-Latch**! Because `main` is 
 Clone the organization repository (or your fork) and verify it builds cleanly:
 
 ```powershell
-git clone <ORG_REPO_URL>
+git clone https://github.com/KikoPR-Open-Foundation/net-latch.git
 cd net-latch
 cargo check
 cargo run
@@ -39,13 +39,17 @@ Keep changes scoped to the appropriate module:
 
 ---
 
-## 3. Branching Workflow
+## 3. Branching Workflow (`feature/*` → `development` → `main`)
 
-Direct pushes to `main` are blocked by repository rules. Always work on a dedicated topic branch created from the latest `main`:
+Direct pushes to `main` are blocked by repository rules. We use a two-stage branch pipeline:
+* **`development`** — Integration & testing branch. **All contributor Pull Requests must target `development`** so changes can be merged and tested together in dev mode first.
+* **`main`** — Stable production branch. Maintainers periodically promote tested batches from `development` into `main` for tagged binary releases.
+
+Always create your topic branch from the latest `development` branch:
 
 ```powershell
-git checkout main
-git pull origin main
+git checkout development
+git pull origin development
 git checkout -b <type>/<short-description>
 ```
 
@@ -65,7 +69,7 @@ cargo test
 cargo build --release
 ```
 
-Push your branch and open a Pull Request against `main`:
+Push your branch and open a Pull Request targeting **`development`**:
 
 ```powershell
 git push -u origin <type>/<short-description>
@@ -153,7 +157,7 @@ Fixes inaccurate SSID reporting in the dead-link warning banner when an active W
 ## 6. Pre-Submission Checklist
 
 Before requesting a review from maintainers, double-check that:
-- [ ] PR targets `main` from a topic branch (`feat/...`, `fix/...`, etc.).
+- [ ] PR targets **`development`** (not `main` directly) from a topic branch (`feat/...`, `fix/...`, etc.).
 - [ ] PR title follows `<type>(<scope>): <summary>` without a trailing period.
 - [ ] PR description follows the template sections cleanly (remember: everything outside `<!-- ... -->` comments is published into `CHANGELOG.md` upon merge).
 - [ ] **UI / Frontend changes (`src/client/`):** Attached clear screenshot(s) (or before/after comparison) showing the visual changes.
